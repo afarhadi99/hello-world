@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>Stranger Things: The Upside Down Search</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', Courier, monospace; color: #c31d1d; user-select: none; -webkit-user-select: none; }
+        #game-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        
+        /* UI OVERLAYS */
+        .screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; background: rgba(0,0,0,0.95); z-index: 10; text-align: center; padding: 20px; box-sizing: border-box; }
+        .hidden { display: none !important; }
+        
+        h1 { font-size: 3rem; text-shadow: 0 0 10px #c31d1d; letter-spacing: 5px; margin-bottom: 10px; text-transform: uppercase; border: 2px solid #c31d1d; padding: 10px; }
+        h2 { color: #fff; font-size: 1.5rem; }
+        p { color: #aaa; font-size: 1rem; max-width: 600px; }
+        
+        .btn { background: transparent; border: 2px solid #c31d1d; color: #c31d1d; padding: 15px 30px; font-size: 1.2rem; margin: 10px; cursor: pointer; font-family: inherit; text-transform: uppercase; transition: 0.3s; }
+        .btn:hover { background: #c31d1d; color: #000; box-shadow: 0 0 15px #c31d1d; }
+        .btn:disabled { border-color: #555; color: #555; cursor: not-allowed; pointer-events: none; }
+
+        .char-select { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+        .char-card { border: 1px solid #444; padding: 20px; width: 200px; cursor: pointer; transition: 0.3s; }
+        .char-card:hover, .char-card.selected { border-color: #c31d1d; background: rgba(195, 29, 29, 0.1); }
+        .char-card h3 { color: #fff; margin: 0 0 10px 0; }
+        .char-card span { display: block; font-size: 0.8rem; color: #888; margin-top: 5px; }
+
+        /* HUD */
+        #hud { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+        #timer { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); font-size: 2rem; color: #fff; text-shadow: 0 0 10px #c31d1d; }
+        #message-area { position: absolute; top: 20%; width: 100%; text-align: center; color: #fff; font-size: 1.5rem; text-shadow: 0 0 5px black; opacity: 0; transition: opacity 1s; }
+        
+        /* TOUCH CONTROLS */
+        .touch-zone { position: absolute; bottom: 50px; width: 150px; height: 150px; pointer-events: auto; border-radius: 50%; border: 2px solid rgba(255,255,255,0.1); touch-action: none; }
+        #stick-container { left: 40px; }
+        #look-hint { right: 40px; border: none; display: flex; justify-content: center; align-items: center; color: rgba(255,255,255,0.3); }
+        
+        #joystick-nub { width: 50px; height: 50px; background: rgba(195, 29, 29, 0.5); border-radius: 50%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+        
+        #action-btn { position: absolute; bottom: 80px; right: 40px; width: 80px; height: 80px; background: rgba(255, 255, 255, 0.1); border: 2px solid #fff; border-radius: 50%; pointer-events: auto; display: flex; justify-content: center; align-items: center; color: #fff; font-weight: bold; font-size: 14px; user-select: none; touch-action: manipulation; }
+        #action-btn:active { background: #c31d1d; }
+
+        /* LOADING */
+        #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-size: 20px; display: none; text-align: center; width: 100%;}
+        #error-log { font-size: 12px; color: red; margin-top: 10px; }
+
+    </style>
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="game-container"></div>
+    <div id="loading">
+        ENTERING THE UPSIDE DOWN...
+        <div id="error-log"></div>
+    </div>
+
+    <!-- MAIN MENU -->
+    <div id="menu-screen" class="screen">
+        <h1>STRANGER THINGS</h1>
+        <h2>FIND WILL</h2>
+        <p>Will is lost in the Upside Down. Watch out for Demodogs.</p>
+        <button class="btn" onclick="app.showCharSelect()">START</button>
+    </div>
+
+    <!-- CHARACTER SELECT -->
+    <div id="char-screen" class="screen hidden">
+        <h2>SELECT CHARACTER</h2>
+        <div class="char-select">
+            <div class="char-card" onclick="app.selectChar('eleven', this)">
+                <h3>ELEVEN</h3>
+                <p>Power: Telekinesis</p>
+                <span>Tap Action to force push debris and enemies.</span>
+            </div>
+            <div class="char-card" onclick="app.selectChar('eight', this)">
+                <h3>EIGHT (KALI)</h3>
+                <p>Power: Visions</p>
+                <span>Tap Action to see a trail leading to Will.</span>
+            </div>
+            <div class="char-card" onclick="app.selectChar('mike', this)">
+                <h3>MIKE</h3>
+                <p>Power: Leadership</p>
+                <span>Equipped with a high-power beam flashlight.</span>
+            </div>
+        </div>
+        <button id="level-btn" class="btn" disabled onclick="app.showLevelSelect()">NEXT</button>
+    </div>
+
+    <!-- LEVEL SELECT -->
+    <div id="level-screen" class="screen hidden">
+        <h2>SELECT LOCATION</h2>
+        <button class="btn" onclick="app.startGame('forest')">CASTLE BYERS (FOREST)</button>
+        <button class="btn" onclick="app.startGame('lab')">HAWKINS LAB</button>
+        <button class="btn" onclick="app.startGame('mall')">STARCOURT RUINS</button>
+    </div>
+
+    <!-- HUD (IN GAME) -->
+    <div id="hud">
+        <div id="timer">00:00</div>
+        <div id="message-area"></div>
+        
+        <!-- Controls -->
+        <div id="stick-container" class="touch-zone">
+            <div id="joystick-nub"></div>
+        </div>
+        <div id="look-hint" class="touch-zone" style="border:none; pointer-events:none;">
+            <!-- Right side is for looking -->
+        </div>
+
+        <button id="action-btn" onclick="app.usePower()">POWER</button>
+    </div>
+
+    <!-- GAME OVER -->
+    <div id="end-screen" class="screen hidden">
+        <h1 id="end-title">FOUND HIM!</h1>
+        <p id="end-msg">Will is safe.</p>
+        <button class="btn" onclick="location.reload()">PLAY AGAIN</button>
+    </div>
+
+    <script>
+        class GameApp {
+            constructor() {
+                this.scene = null;
+                this.camera = null;
+                this.renderer = null;
+                // 3. Slower movement speed (0.08 was 0.15)
+                this.player = { x: 0, z: 0, angle: 0, speed: 0.08 };
+                this.keys = { w: false, a: false, s: false, d: false };
+                this.touchState = { moving: false, moveX: 0, moveY: 0 };
+                this.selectedChar = null;
+                this.currentLevel = null;
+                this.particles = [];
+                this.colliders = [];
+                this.debris = []; // Movable objects for Eleven
+                this.enemies = []; // 6. Demodogs
+                this.willPosition = new THREE.Vector3();
+                this.isPlaying = false;
+                this.clock = new THREE.Clock();
+                this.flashLight = null;
+                this.timeElapsed = 0;
+                
+                // Mobile Input
+                this.stickContainer = document.getElementById('stick-container');
+                this.stickNub = document.getElementById('joystick-nub');
+                this.lookSens = 0.003;
+                
+                this.setupInput();
+            }
+
+            // --- UI HANDLERS ---
+            showCharSelect() {
+                document.getElementById('menu-screen').classList.add('hidden');
+                document.getElementById('char-screen').classList.remove('hidden');
+            }
+
+            selectChar(char, el) {
+                this.selectedChar = char;
+                document.querySelectorAll('.char-card').forEach(c => c.classList.remove('selected'));
+                el.classList.add('selected');
+                document.getElementById('level-btn').disabled = false;
+            }
+
+            showLevelSelect() {
+                document.getElementById('char-screen').classList.add('hidden');
+                document.getElementById('level-screen').classList.remove('hidden');
+            }
+
+            startGame(level) {
+                document.getElementById('level-screen').classList.add('hidden');
+                document.getElementById('loading').style.display = 'block';
+                this.currentLevel = level;
+                
+                // Init 3D World
+                setTimeout(() => {
+                    try {
+                        this.initThreeJS();
+                        this.buildLevel(level);
+                        this.applyCharStats();
+                        
+                        document.getElementById('loading').style.display = 'none';
+                        document.getElementById('hud').style.display = 'block';
+                        this.isPlaying = true;
+                        this.animate();
+                    } catch (e) {
+                        console.error(e);
+                        document.getElementById('loading').innerHTML = "ERROR ENTERING UPSIDE DOWN:<br>" + e.message;
+                    }
+                }, 100);
+            }
+
+            // --- 3D SETUP ---
+
+            initThreeJS() {
+                if (this.renderer) return; 
+
+                this.scene = new THREE.Scene();
+                this.scene.fog = new THREE.FogExp2(0x050714, 0.09); // Denser fog
+                this.scene.background = new THREE.Color(0x050714);
+
+                this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                
+                this.renderer = new THREE.WebGLRenderer({ antialias: true });
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+                this.renderer.shadowMap.enabled = true;
+                this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                document.getElementById('game-container').appendChild(this.renderer.domElement);
+
+                // Lighting
+                const ambientLight = new THREE.AmbientLight(0x111111);
+                this.scene.add(ambientLight);
+                
+                const moonLight = new THREE.DirectionalLight(0x222244, 0.5);
+                moonLight.position.set(50, 100, 50);
+                moonLight.castShadow = true;
+                this.scene.add(moonLight);
+
+                // Flashlight attached to camera
+                this.flashLight = new THREE.SpotLight(0xffffff, 1, 40, Math.PI / 6, 0.5, 1);
+                this.flashLight.position.set(0, 0, 0);
+                this.flashLight.target.position.set(0, 0, -1);
+                this.flashLight.castShadow = true;
+                this.camera.add(this.flashLight);
+                this.camera.add(this.flashLight.target);
+                this.scene.add(this.camera);
+
+                // Floor - Add texture detail simulation with bumps if possible, or just dark color
+                const floorGeo = new THREE.PlaneGeometry(200, 200, 50, 50);
+                // Displace vertices slightly for rough ground
+                const pos = floorGeo.attributes.position;
+                for(let i=0; i< pos.count; i++){
+                    pos.setZ(i, pos.getZ(i) + Math.random() * 0.5);
+                }
+                floorGeo.computeVertexNormals();
+
+                const floorMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9, flatShading: true });
+                const floor = new THREE.Mesh(floorGeo, floorMat);
+                floor.rotation.x = -Math.PI / 2;
+                floor.receiveShadow = true;
+                this.scene.add(floor);
+
+                // Particles (Spores)
+                const partGeo = new THREE.BufferGeometry();
+                const partCount = 3000;
+                const posArray = new Float32Array(partCount * 3);
+                for(let i=0; i<partCount*3; i++) {
+                    posArray[i] = (Math.random() - 0.5) * 100;
+                }
+                partGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+                const partMat = new THREE.PointsMaterial({
+                    size: 0.08,
+                    color: 0xcccccc,
+                    transparent: true, 
+                    opacity: 0.4,
+                    blending: THREE.AdditiveBlending
+                });
+                this.particleSystem = new THREE.Points(partGeo, partMat);
+                this.scene.add(this.particleSystem);
+            }
+
+            applyCharStats() {
+                if (this.selectedChar === 'mike') {
+                    this.flashLight.intensity = 2.5;
+                    this.flashLight.angle = Math.PI / 3;
+                    this.flashLight.distance = 70;
+                    this.showMessage("Mike's Flashlight active");
+                } else {
+                    this.flashLight.intensity = 1.2;
+                }
+
+                if(this.selectedChar === 'eleven') {
+                    document.getElementById('action-btn').innerText = "PUSH";
+                } else if (this.selectedChar === 'eight') {
+                    document.getElementById('action-btn').innerText = "SEE";
+                } else {
+                    document.getElementById('action-btn').style.display = 'none';
+                }
+            }
+
+            // 1. Better Visuals (Helpers)
+            createTree(x, z) {
+                const group = new THREE.Group();
+                // Trunk
+                const trunkGeo = new THREE.CylinderGeometry(0.2, 0.4, 4, 6);
+                const trunkMat = new THREE.MeshStandardMaterial({color: 0x1a1a1a, roughness: 1.0});
+                const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                trunk.position.y = 2;
+                trunk.castShadow = true;
+                trunk.receiveShadow = true;
+                group.add(trunk);
+                
+                // Dead Branches/Top
+                const topGeo = new THREE.ConeGeometry(2, 6, 5);
+                const topMat = new THREE.MeshStandardMaterial({color: 0x0a0a0a, roughness: 1.0, flatShading: true});
+                const top = new THREE.Mesh(topGeo, topMat);
+                top.position.y = 5;
+                top.castShadow = true;
+                group.add(top);
+
+                group.position.set(x, 0, z);
+                
+                // Random scale variation
+                const s = 0.8 + Math.random() * 0.6;
+                group.scale.set(s, s, s);
+                group.rotation.y = Math.random() * Math.PI;
+
+                this.scene.add(group);
+                
+                // Collider approx
+                this.colliders.push({
+                    mesh: trunk, // use trunk for visibility check logic
+                    box: new THREE.Box3().setFromObject(trunk),
+                    isDebris: false,
+                    parent: group // ref to group
+                });
+            }
+
+            createDebris(x, z) {
+                // 4. Physics Debris - detailed shape
+                const geo = new THREE.DodecahedronGeometry(0.8, 0); // Rock shape
+                const mat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8, flatShading: true });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.set(x, 1, z);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                
+                // Physics properties
+                mesh.userData.velocity = new THREE.Vector3(0, 0, 0);
+                mesh.userData.isPhysics = true;
+                
+                this.scene.add(mesh);
+                this.debris.push(mesh);
+                this.colliders.push({ 
+                    mesh: mesh, 
+                    box: new THREE.Box3().setFromObject(mesh),
+                    isDebris: true 
+                });
+            }
+
+            // 6. Enemies
+            spawnEnemy(x, z) {
+                const group = new THREE.Group();
+                
+                // Body
+                const bodyGeo = new THREE.CylinderGeometry(0.3, 0.4, 1.5, 8);
+                const mat = new THREE.MeshStandardMaterial({ color: 0x4a3b3b, roughness: 0.6 }); // Fleshy dark
+                const body = new THREE.Mesh(bodyGeo, mat);
+                body.position.y = 0.75;
+                group.add(body);
+                
+                // Head (Petals)
+                const headGeo = new THREE.DodecahedronGeometry(0.4);
+                const headMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0x220000 });
+                const head = new THREE.Mesh(headGeo, headMat);
+                head.position.y = 1.6;
+                group.add(head);
+
+                group.position.set(x, 0, z);
+                group.userData.velocity = new THREE.Vector3(0,0,0);
+                
+                this.scene.add(group);
+                this.enemies.push(group);
+            }
+
+            buildLevel(type) {
+                this.colliders = [];
+                this.debris = [];
+                this.enemies = [];
+
+                const wallMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+
+                if (type === 'forest') {
+                    // Trees
+                    for (let i = 0; i < 80; i++) {
+                        const x = (Math.random() - 0.5) * 90;
+                        const z = (Math.random() - 0.5) * 90;
+                        if(Math.abs(x) < 5 && Math.abs(z) < 5) continue;
+                        this.createTree(x, z);
+                        
+                        // Random ground debris
+                        if(Math.random() > 0.7) {
+                             this.createDebris(x + (Math.random()-0.5)*2, z + (Math.random()-0.5)*2);
+                        }
+                    }
+                } else if (type === 'lab') {
+                    // Walls
+                    const boxGeo = new THREE.BoxGeometry(1,1,1);
+                    for (let i = 0; i < 60; i++) {
+                        const x = (Math.random() - 0.5) * 70;
+                        const z = (Math.random() - 0.5) * 70;
+                        if(Math.abs(x) < 5 && Math.abs(z) < 5) continue;
+                        
+                        const w = 4 + Math.random() * 4;
+                        const mesh = new THREE.Mesh(boxGeo, wallMat);
+                        mesh.position.set(x, 2, z);
+                        mesh.scale.set(w, 4, 1);
+                        mesh.castShadow = true;
+                        this.scene.add(mesh);
+                        this.colliders.push({ mesh, box: new THREE.Box3().setFromObject(mesh) });
+
+                        if(Math.random() > 0.6) this.createDebris(x, z+2);
+                    }
+                } else {
+                    // Mall - Large pillars
+                    const colGeo = new THREE.BoxGeometry(2, 8, 2);
+                    for (let i = 0; i < 30; i++) {
+                        const x = (Math.random() - 0.5) * 70;
+                        const z = (Math.random() - 0.5) * 70;
+                        if(Math.abs(x) < 5 && Math.abs(z) < 5) continue;
+                        
+                        const mesh = new THREE.Mesh(colGeo, wallMat);
+                        mesh.position.set(x, 4, z);
+                        mesh.castShadow = true;
+                        this.scene.add(mesh);
+                        this.colliders.push({ mesh, box: new THREE.Box3().setFromObject(mesh) });
+                        
+                        // Rubble piles
+                        if(Math.random() > 0.5) {
+                            this.createDebris(x+2, z);
+                            this.createDebris(x-2, z);
+                        }
+                    }
+                }
+
+                // Spawn Enemies (Demodogs)
+                for(let i=0; i<5; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const rad = 20 + Math.random() * 20;
+                    this.spawnEnemy(Math.cos(angle)*rad, Math.sin(angle)*rad);
+                }
+
+                // Place Will
+                const ang = Math.random() * Math.PI * 2;
+                const dist = 35 + Math.random() * 10;
+                this.willPosition.set(Math.cos(ang) * dist, 0.5, Math.sin(ang) * dist);
+                
+                const willGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.8, 8);
+                const willMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+                this.willMesh = new THREE.Mesh(willGeo, willMat);
+                this.willMesh.position.copy(this.willPosition);
+                this.willMesh.position.y = 0.9;
+                this.scene.add(this.willMesh);
+                
+                const willLight = new THREE.PointLight(0xff0000, 2, 10);
+                this.willMesh.add(willLight);
+                
+                this.colliders.push({
+                    mesh: this.willMesh,
+                    box: new THREE.Box3().setFromObject(this.willMesh),
+                    isObjective: true
+                });
+            }
+
+            // --- INPUT & CONTROLS ---
+
+            setupInput() {
+                // Joystick
+                let startX, startY;
+                const maxDist = 35;
+
+                this.stickContainer.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    const touch = e.changedTouches[0];
+                    startX = touch.clientX;
+                    startY = touch.clientY;
+                    this.touchState.moving = true;
+                }, {passive: false});
+
+                this.stickContainer.addEventListener('touchmove', (e) => {
+                    e.preventDefault();
+                    if(!this.touchState.moving) return;
+                    const touch = e.changedTouches[0];
+                    let dx = touch.clientX - startX;
+                    let dy = touch.clientY - startY;
+                    
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    if(dist > maxDist) {
+                        const ratio = maxDist / dist;
+                        dx *= ratio;
+                        dy *= ratio;
+                    }
+                    
+                    this.stickNub.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+                    this.touchState.moveX = dx / maxDist;
+                    this.touchState.moveY = dy / maxDist;
+                }, {passive: false});
+
+                const endStick = (e) => {
+                    e.preventDefault();
+                    this.touchState.moving = false;
+                    this.touchState.moveX = 0;
+                    this.touchState.moveY = 0;
+                    this.stickNub.style.transform = `translate(-50%, -50%)`;
+                };
+                this.stickContainer.addEventListener('touchend', endStick);
+                this.stickContainer.addEventListener('touchcancel', endStick);
+
+                // Look
+                let lookStartX;
+                document.body.addEventListener('touchstart', (e) => {
+                   for (let i=0; i < e.changedTouches.length; i++) {
+                       const t = e.changedTouches[i];
+                       if (t.clientX > window.innerWidth / 2) {
+                           this.rightTouchId = t.identifier;
+                           lookStartX = t.clientX;
+                       }
+                   }
+                });
+
+                document.body.addEventListener('touchmove', (e) => {
+                    for (let i=0; i < e.changedTouches.length; i++) {
+                        const t = e.changedTouches[i];
+                        if (t.identifier === this.rightTouchId) {
+                            const dx = t.clientX - lookStartX;
+                            this.camera.rotation.y -= dx * this.lookSens;
+                            lookStartX = t.clientX;
+                        }
+                    }
+                });
+
+                document.addEventListener('keydown', (e) => {
+                    if(e.key === 'w') this.keys.w = true;
+                    if(e.key === 's') this.keys.s = true;
+                    if(e.key === 'a') this.keys.a = true;
+                    if(e.key === 'd') this.keys.d = true;
+                    if(e.key === ' ') this.usePower();
+                });
+                document.addEventListener('keyup', (e) => {
+                    if(e.key === 'w') this.keys.w = false;
+                    if(e.key === 's') this.keys.s = false;
+                    if(e.key === 'a') this.keys.a = false;
+                    if(e.key === 'd') this.keys.d = false;
+                });
+                document.addEventListener('mousemove', (e) => {
+                    if (e.buttons === 1) { 
+                        this.camera.rotation.y -= e.movementX * 0.005;
+                    }
+                });
+            }
+
+            // --- GAME LOGIC ---
+
+            usePower() {
+                if(this.selectedChar === 'eleven') {
+                    this.showMessage("Eleven PUSH!");
+                    // 4. Force Push physics
+                    const pushForce = 0.8;
+                    const range = 15;
+                    
+                    // Push Debris
+                    this.debris.forEach(obj => {
+                        const dist = this.camera.position.distanceTo(obj.position);
+                        if(dist < range) {
+                            // Calculate direction from player to object
+                            const dir = new THREE.Vector3().subVectors(obj.position, this.camera.position).normalize();
+                            dir.y = 0.5; // Push slightly up
+                            obj.userData.velocity.add(dir.multiplyScalar(pushForce));
+                        }
+                    });
+
+                    // Push Enemies
+                    this.enemies.forEach(enemy => {
+                         const dist = this.camera.position.distanceTo(enemy.position);
+                         if(dist < range) {
+                             const dir = new THREE.Vector3().subVectors(enemy.position, this.camera.position).normalize();
+                             enemy.userData.velocity.add(dir.multiplyScalar(pushForce * 1.5)); // Knockback
+                             // Stun effect logic could go here
+                         }
+                    });
+
+                } else if (this.selectedChar === 'eight') {
+                    this.showMessage("Kali reveals the path...");
+                    const points = [this.camera.position.clone(), this.willPosition.clone()];
+                    points[0].y -= 0.5;
+                    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+                    const material = new THREE.LineBasicMaterial({ color: 0xff00ff, linewidth: 2 });
+                    const line = new THREE.Line(geometry, material);
+                    this.scene.add(line);
+                    setTimeout(() => this.scene.remove(line), 2500);
+                }
+            }
+
+            showMessage(msg) {
+                const el = document.getElementById('message-area');
+                el.innerText = msg;
+                el.style.opacity = 1;
+                setTimeout(() => el.style.opacity = 0, 2000);
+            }
+
+            checkCollision(newPos) {
+                const playerBox = new THREE.Box3().setFromCenterAndSize(newPos, new THREE.Vector3(0.5, 2, 0.5));
+                for(let c of this.colliders) {
+                    // Update debris box if moved
+                    if(c.isDebris) c.box.setFromObject(c.mesh);
+
+                    if (c.mesh.visible && playerBox.intersectsBox(c.box)) {
+                        if (c.isObjective) return 'win';
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            updatePlayer() {
+                // 3. Speed handled in constructor (0.08)
+                const dir = new THREE.Vector3();
+                let moveForward = 0; 
+                let moveRight = 0;
+
+                if (this.touchState.moving) {
+                    moveForward = -this.touchState.moveY;
+                    moveRight = this.touchState.moveX;
+                }
+                if (this.keys.w) moveForward = 1;
+                if (this.keys.s) moveForward = -1;
+                if (this.keys.a) moveRight = -1;
+                if (this.keys.d) moveRight = 1;
+
+                if (moveForward !== 0 || moveRight !== 0) {
+                    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+                    forward.y = 0; forward.normalize();
+                    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+                    right.y = 0; right.normalize();
+
+                    dir.addScaledVector(forward, moveForward);
+                    dir.addScaledVector(right, moveRight);
+                    dir.normalize().multiplyScalar(this.player.speed);
+
+                    const newPos = this.camera.position.clone().add(dir);
+                    
+                    const col = this.checkCollision(newPos);
+                    if (col === 'win') {
+                        this.endGame(true);
+                    } else if (!col) {
+                        this.camera.position.copy(newPos);
+                    }
+                }
+                this.camera.position.y = 1.6;
+            }
+
+            updatePhysics() {
+                // Debris Physics
+                this.debris.forEach(obj => {
+                    const vel = obj.userData.velocity;
+                    // Gravity
+                    if(obj.position.y > 0.5) vel.y -= 0.02;
+                    else { 
+                        obj.position.y = 0.5; // floor
+                        if(vel.y < 0) vel.y *= -0.5; // bounce
+                        vel.x *= 0.9; // friction
+                        vel.z *= 0.9;
+                    }
+                    
+                    obj.position.add(vel);
+                    obj.rotation.x += vel.z; 
+                    obj.rotation.z -= vel.x;
+                });
+
+                // Enemy AI & Physics
+                const playerPos = this.camera.position;
+                this.enemies.forEach(enemy => {
+                    const vel = enemy.userData.velocity;
+                    
+                    // Move towards player
+                    const dist = enemy.position.distanceTo(playerPos);
+                    if(dist < 30) {
+                        const dir = new THREE.Vector3().subVectors(playerPos, enemy.position).normalize();
+                        // Chase speed
+                        vel.x += dir.x * 0.002;
+                        vel.z += dir.z * 0.002;
+                        enemy.lookAt(playerPos.x, enemy.position.y, playerPos.z);
+                    }
+
+                    // Physics friction
+                    vel.multiplyScalar(0.95);
+                    enemy.position.add(vel);
+
+                    // Collision with Player
+                    if(dist < 1.0) {
+                        this.endGame(false, "Caught by a Demodog!");
+                    }
+                });
+            }
+
+            animate() {
+                if(!this.isPlaying) return;
+                requestAnimationFrame(() => this.animate());
+                
+                const delta = this.clock.getDelta();
+                this.timeElapsed += delta;
+                
+                const minutes = Math.floor(this.timeElapsed / 60).toString().padStart(2, '0');
+                const seconds = Math.floor(this.timeElapsed % 60).toString().padStart(2, '0');
+                document.getElementById('timer').innerText = `${minutes}:${seconds}`;
+
+                this.updatePlayer();
+                this.updatePhysics(); // 4 & 6
+
+                // Particles
+                const positions = this.particleSystem.geometry.attributes.position.array;
+                for(let i=1; i<positions.length; i+=3) {
+                    positions[i] -= delta * 0.5; 
+                    if(positions[i] < -5) positions[i] = 20; 
+                }
+                this.particleSystem.geometry.attributes.position.needsUpdate = true;
+
+                if(Math.random() > 0.98) this.flashLight.intensity = Math.random() * (this.selectedChar === 'mike' ? 2.5 : 1.2);
+                
+                if(Math.random() > 0.995) {
+                    this.scene.background = new THREE.Color(0x500000);
+                    setTimeout(() => {
+                        this.scene.background = new THREE.Color(0x050714);
+                    }, 100);
+                }
+
+                this.renderer.render(this.scene, this.camera);
+            }
+
+            endGame(win, msg) {
+                this.isPlaying = false;
+                document.getElementById('hud').style.display = 'none';
+                document.getElementById('end-screen').classList.remove('hidden');
+                const title = document.getElementById('end-title');
+                const desc = document.getElementById('end-msg');
+                
+                if(win) {
+                    title.innerText = "WILL FOUND!";
+                    title.style.color = "#00ff00";
+                    desc.innerText = `You saved Will in ${Math.floor(this.timeElapsed)} seconds.`;
+                } else {
+                    title.innerText = "GAME OVER";
+                    title.style.color = "#ff0000";
+                    desc.innerText = msg || "You were taken.";
+                }
+            }
+        }
+
+        const app = new GameApp();
+        
+        window.addEventListener('resize', () => {
+            if(app.camera) {
+                app.camera.aspect = window.innerWidth / window.innerHeight;
+                app.camera.updateProjectionMatrix();
+                app.renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+        });
+
+    </script>
+</body>
+</html>
